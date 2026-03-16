@@ -1,0 +1,9 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    PsychedCms\Cqrs\State\SearchCollectionProvider:
+        decorates: 'api_platform.doctrine.orm.state.collection_provider'
+        arguments:
+            $decorated: '.inner'

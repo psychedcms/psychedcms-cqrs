@@ -1,0 +1,23 @@
+{
+    "name": "psychedcms/psychedcms-cqrs",
+    "description": "CQRS collection provider - transparently routes API Platform reads to ES or Doctrine",
+    "type": "symfony-bundle",
+    "license": "proprietary",
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "require": {
+        "php": ">=8.3",
+        "psychedcms/psychedcms-elasticsearch": "^1.0 || @dev",
+        "psychedcms/psychedcms-search": "^1.0 || @dev",
+        "api-platform/core": "^4.0",
+        "doctrine/orm": "^3.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "PsychedCms\\Cqrs\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
