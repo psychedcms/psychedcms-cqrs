@@ -64,16 +64,58 @@ final class SearchCollectionProvider implements ProviderInterface
         $perPage = min(100, max(1, (int) $request->query->get('perPage', '20')));
         $query = $searchQuery !== '' ? $searchQuery : ($request->query->get('q', '') ?: '');
 
-        $searchResult = $this->searchService->search(
-            $resourceClass,
-            $query,
-            $locale,
-            $page,
-            $perPage
-        );
+        // Build filters from request params (facets + geo)
+        $filters = $this->extractFilters($request, $resourceClass);
+        $lat = $request->query->get('lat');
+        $lng = $request->query->get('lng');
+        if ($lat !== null && $lng !== null) {
+            $filters['_geo'] = [
+                'lat' => (float) $lat,
+                'lng' => (float) $lng,
+                'distance' => $request->query->get('distance', '25'),
+            ];
+        }
+
+        try {
+            $searchResult = $this->searchService->search(
+                $resourceClass,
+                $query,
+                $locale,
+                $page,
+                $perPage,
+                $filters
+            );
+        } catch (\Throwable) {
+            // Fall back to Doctrine if ES search fails (e.g. missing index)
+            return $this->decorated->provide($operation, $uriVariables, $context);
+        }
 
         // Hydrate from Doctrine by IDs to get full entities
         return $this->hydrateFromIds($resourceClass, $searchResult->items);
+    }
+
+    /**
+     * Extract facet filter params from the request (e.g. venue[]=X, genres[]=Y).
+     * Skips internal params like page, perPage, locale, search, q, lat, lng, distance, order.
+     *
+     * @return array<string, list<string>>
+     */
+    private function extractFilters(\Symfony\Component\HttpFoundation\Request $request, string $resourceClass): array
+    {
+        $skip = ['page', 'perPage', 'pageSize', 'itemsPerPage', 'locale', 'search', 'q', 'lat', 'lng', 'distance', 'order', 'locationName', 'view'];
+        $filters = [];
+
+        foreach ($request->query->all() as $key => $value) {
+            if (\in_array($key, $skip, true)) {
+                continue;
+            }
+
+            if (\is_array($value) && $value !== []) {
+                $filters[$key] = array_values($value);
+            }
+        }
+
+        return $filters;
     }
 
     private function shouldUseElasticsearch(string $resourceClass): bool
