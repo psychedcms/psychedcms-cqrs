@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace PsychedCms\Cqrs\State;
 
 use ApiPlatform\Metadata\Operation;
+use ApiPlatform\State\Pagination\Pagination;
+use ApiPlatform\State\Pagination\TraversablePaginator;
 use ApiPlatform\State\ProviderInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use PsychedCms\Elasticsearch\Client\ElasticsearchClientInterface;
@@ -23,6 +25,7 @@ final class SearchCollectionProvider implements ProviderInterface
         private readonly IndexNameResolver $nameResolver,
         private readonly EntityManagerInterface $entityManager,
         private readonly RequestStack $requestStack,
+        private readonly Pagination $pagination,
     ) {
     }
 
@@ -60,9 +63,11 @@ final class SearchCollectionProvider implements ProviderInterface
         }
 
         $locale = $request->query->get('locale', $request->getLocale());
-        $page = max(1, (int) $request->query->get('page', '1'));
-        $perPage = min(100, max(1, (int) $request->query->get('perPage', '20')));
         $query = $searchQuery !== '' ? $searchQuery : ($request->query->get('q', '') ?: '');
+
+        // Use API Platform's Pagination service for consistent page/limit resolution
+        $context['filters'] = $request->query->all();
+        [$page, , $perPage] = $this->pagination->getPagination($operation, $context);
 
         // Build filters from request params (facets + geo)
         $filters = $this->extractFilters($request, $resourceClass);
@@ -91,7 +96,14 @@ final class SearchCollectionProvider implements ProviderInterface
         }
 
         // Hydrate from Doctrine by IDs to get full entities
-        return $this->hydrateFromIds($resourceClass, $searchResult->items);
+        $entities = $this->hydrateFromIds($resourceClass, $searchResult->items);
+
+        return new TraversablePaginator(
+            new \ArrayIterator($entities),
+            (float) $page,
+            (float) $perPage,
+            (float) $searchResult->total,
+        );
     }
 
     /**
@@ -102,7 +114,8 @@ final class SearchCollectionProvider implements ProviderInterface
      */
     private function extractFilters(\Symfony\Component\HttpFoundation\Request $request, string $resourceClass): array
     {
-        $skip = ['page', 'perPage', 'pageSize', 'itemsPerPage', 'locale', 'search', 'q', 'lat', 'lng', 'distance', 'order', 'locationName', 'view'];
+        $skip = ['page', 'perPage', 'pageSize', 'itemsPerPage', 'locale', 'search', 'q', 'lat', 'lng', 'distance', 'order', 'locationName', 'view', 'globalLoc'];
+        $dateOperatorMap = ['after' => 'gte', 'before' => 'lte', 'strictly_after' => 'gt', 'strictly_before' => 'lt'];
         $filters = [];
 
         foreach ($request->query->all() as $key => $value) {
@@ -110,12 +123,41 @@ final class SearchCollectionProvider implements ProviderInterface
                 continue;
             }
 
+            // API Platform date filter: field[after]=X, field[before]=X, etc.
             if (\is_array($value) && $value !== []) {
-                $filters[$key] = array_values($value);
+                $dateOps = [];
+                $remaining = [];
+                foreach ($value as $op => $v) {
+                    if (isset($dateOperatorMap[$op]) && \is_string($v)) {
+                        $dateOps[$dateOperatorMap[$op]] = $v;
+                    } else {
+                        $remaining[] = $v;
+                    }
+                }
+
+                if ($dateOps !== []) {
+                    $esField = $this->snakeToCamel($key);
+                    $filters['_dateRanges'][$esField] = $dateOps;
+                }
+
+                if ($remaining !== []) {
+                    $filters[$key] = array_values($remaining);
+                }
+                continue;
+            }
+
+            // Scalar string filter: field=value
+            if (\is_string($value) && $value !== '') {
+                $filters[$key] = [$value];
             }
         }
 
         return $filters;
+    }
+
+    private function snakeToCamel(string $input): string
+    {
+        return lcfirst(str_replace('_', '', ucwords($input, '_')));
     }
 
     private function shouldUseElasticsearch(string $resourceClass): bool

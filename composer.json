@@ -10,7 +10,9 @@
         "psychedcms/psychedcms-elasticsearch": "^1.0 || @dev",
         "psychedcms/psychedcms-search": "^1.0 || @dev",
         "api-platform/core": "^4.0",
-        "doctrine/orm": "^3.0"
+        "doctrine/orm": "^3.0",
+        "symfony/mercure-bundle": "^0.3",
+        "symfony/messenger": "^7.4"
     },
     "autoload": {
         "psr-4": {
